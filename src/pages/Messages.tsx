@@ -31,6 +31,8 @@ import {
   CornerUpLeft,
   Pencil,
   Trash2,
+  ExternalLink,
+  LocateFixed,
 } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -1139,9 +1141,7 @@ function ReplyPreviewBar({
                   Replying to {replyTarget.senderName}
                 </span>
                 <span className="text-xs text-muted-foreground truncate mt-0.5 leading-tight">
-                  {replyTarget.messageType === "image" || (typeof replyTarget.content === "string" && replyTarget.content.startsWith("http"))
-                    ? "📷 Photo"
-                    : replyTarget.content}
+                  {formatChatMessagePreview(replyTarget.content, replyTarget.messageType)}
                 </span>
               </div>
             </div>
@@ -1320,6 +1320,484 @@ function ImageLightboxModal({
   );
 }
 
+interface LocationMessagePayload {
+  lat: number;
+  lng: number;
+  label?: string;
+  address?: string;
+  note?: string;
+}
+
+function parseLocationPayload(content?: string | null): LocationMessagePayload | null {
+  if (!content || typeof content !== "string") return null;
+  try {
+    const parsed = JSON.parse(content);
+    if (
+      parsed &&
+      typeof parsed.lat === "number" &&
+      typeof parsed.lng === "number" &&
+      Number.isFinite(parsed.lat) &&
+      Number.isFinite(parsed.lng) &&
+      parsed.lat >= -90 &&
+      parsed.lat <= 90 &&
+      parsed.lng >= -180 &&
+      parsed.lng <= 180
+    ) {
+      return {
+        lat: parsed.lat,
+        lng: parsed.lng,
+        label: typeof parsed.label === "string" ? parsed.label : undefined,
+        address: typeof parsed.address === "string" ? parsed.address : undefined,
+        note: typeof parsed.note === "string" ? parsed.note : undefined,
+      };
+    }
+  } catch {
+    // not location JSON
+  }
+  return null;
+}
+
+function getOsmEmbedUrl(lat: number, lng: number, delta = 0.008): string {
+  const bbox = `${(lng - delta).toFixed(6)},${(lat - delta).toFixed(6)},${(lng + delta).toFixed(6)},${(lat + delta).toFixed(6)}`;
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
+function getGoogleMapsUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
+function formatChatMessagePreview(content: string, messageType?: string | null): string {
+  if (
+    messageType === "image" ||
+    (typeof content === "string" &&
+      content.startsWith("http") &&
+      (content.includes("chat_images") || !!content.match(/\.(jpeg|jpg|gif|png|webp)/i)))
+  ) {
+    return "📷 Photo";
+  }
+  if (messageType === "location") {
+    const loc = parseLocationPayload(content);
+    return loc?.label ? `📍 ${loc.label}` : "📍 Location";
+  }
+  return content;
+}
+
+function LocationMessageCard({
+  payload,
+  isMe,
+  createdAt,
+}: {
+  payload: LocationMessagePayload;
+  isMe: boolean;
+  createdAt: string;
+}) {
+  const mapsUrl = getGoogleMapsUrl(payload.lat, payload.lng);
+  const title = payload.label || "Shared Location";
+
+  return (
+    <div
+      className={`w-[255px] sm:w-[290px] max-w-full overflow-hidden rounded-2xl border shadow-lg ${
+        isMe
+          ? "border-primary/40 bg-[#141712]"
+          : "border-white/10 bg-[#18181b]/95"
+      }`}
+    >
+      {/* Interactive-style OpenStreetMap preview */}
+      <div className="relative h-36 w-full bg-zinc-900 overflow-hidden">
+        <iframe
+          title={title}
+          src={getOsmEmbedUrl(payload.lat, payload.lng)}
+          className="w-full h-full border-0 pointer-events-none opacity-90"
+          loading="lazy"
+        />
+        <a
+          href={mapsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute inset-0 z-10"
+          aria-label={`Open ${title} in Google Maps`}
+        />
+        <div className="absolute top-2.5 left-2.5 z-20 pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/10 text-[10px] font-bold text-white shadow">
+          <MapPin size={11} className="text-primary shrink-0" />
+          <span>Location</span>
+        </div>
+        <div className="absolute bottom-2 right-2 z-20 pointer-events-none px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md border border-white/10 text-[10px] text-white/85 font-medium">
+          {new Date(createdAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </div>
+      </div>
+
+      {/* Place Metadata & Open in Maps Action */}
+      <div className="p-3 space-y-2 text-left">
+        <div>
+          <p className="font-bold text-sm text-white truncate">{title}</p>
+          {payload.address && payload.address !== title && (
+            <p className="text-[11px] text-muted-foreground line-clamp-2 mt-0.5 leading-snug">
+              {payload.address}
+            </p>
+          )}
+          <p className="text-[10px] text-white/45 font-mono mt-1">
+            {payload.lat.toFixed(5)}, {payload.lng.toFixed(5)}
+          </p>
+        </div>
+
+        {payload.note && (
+          <p className="text-xs text-white/90 bg-white/5 border border-white/10 rounded-xl px-2.5 py-1.5 italic break-words">
+            "{payload.note}"
+          </p>
+        )}
+
+        <a
+          href={mapsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full h-8 rounded-xl bg-primary text-black font-black text-xs hover:bg-primary/90 flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+        >
+          <ExternalLink size={13} />
+          Open in Maps
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function ShareLocationModal({
+  isOpen,
+  onClose,
+  onSendLocation,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onSendLocation: (payload: LocationMessagePayload) => void;
+}) {
+  const [selectedLocation, setSelectedLocation] = useState<LocationMessagePayload | null>(null);
+  const [note, setNote] = useState("");
+  const [isLocating, setIsLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<
+    Array<{ lat: number; lng: number; label: string; address: string }>
+  >([]);
+
+  const fetchCurrentLocation = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGeoError("Location services are not supported in this browser. Search for a spot below.");
+      return;
+    }
+
+    setIsLocating(true);
+    setGeoError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        let label = "Current Location";
+        let address = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const addr = data?.address || {};
+            const resolvedLabel =
+              data?.name ||
+              addr.road ||
+              addr.neighbourhood ||
+              addr.suburb ||
+              addr.city ||
+              addr.town ||
+              addr.village ||
+              addr.state;
+            if (resolvedLabel) label = resolvedLabel;
+            if (data?.display_name) address = data.display_name;
+          }
+        } catch {
+          // Reverse geocode failed — coordinates still work cleanly
+        }
+
+        setSelectedLocation({ lat, lng, label, address });
+        setIsLocating(false);
+      },
+      (err) => {
+        setIsLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setGeoError("Location permission denied. Allow access in browser settings or search a spot below.");
+        } else if (err.code === err.TIMEOUT) {
+          setGeoError("GPS timed out. Try again or search a location below.");
+        } else {
+          setGeoError("Unable to detect current location. Search a spot below.");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setNote("");
+      setSearchQuery("");
+      setSearchResults([]);
+      fetchCurrentLocation();
+    }
+  }, [isOpen, fetchCurrentLocation]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 3) {
+      setSearchResults([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(trimmed)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const mapped = Array.isArray(data)
+            ? data
+                .map((item: any) => {
+                  const lat = parseFloat(item.lat);
+                  const lng = parseFloat(item.lon);
+                  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+                  const full = String(item.display_name || "");
+                  const shortLabel = full.split(",")[0]?.trim() || trimmed;
+                  return { lat, lng, label: shortLabel, address: full };
+                })
+                .filter(Boolean)
+            : [];
+          setSearchResults(mapped as any);
+        }
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, isOpen]);
+
+  if (typeof document === "undefined") return null;
+
+  const handleConfirmSend = () => {
+    if (!selectedLocation) return;
+    const cleanNote = note.trim();
+    onSendLocation({
+      ...selectedLocation,
+      ...(cleanNote ? { note: cleanNote } : {}),
+    });
+    onClose();
+  };
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 12 }}
+            transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 w-full max-w-md rounded-3xl bg-[#111317] border border-white/15 p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto no-scrollbar"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
+                  <MapPin size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-white">Share Location</h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Send your live pin or search a meetup point
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 rounded-full hover:bg-white/10 text-muted-foreground hover:text-white transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Place Search + GPS Refresh */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search
+                  size={15}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search meetup spot, landmark or city..."
+                  className="pl-9 pr-8 bg-white/5 border-white/10 rounded-full h-10 text-xs"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSearchResults([]);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={fetchCurrentLocation}
+                disabled={isLocating}
+                className="h-10 w-10 rounded-full shrink-0 border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-black cursor-pointer"
+                title="Detect my current GPS location"
+              >
+                {isLocating ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <LocateFixed size={16} />
+                )}
+              </Button>
+            </div>
+
+            {/* Search Results Dropdown */}
+            {(isSearching || searchResults.length > 0) && (
+              <div className="rounded-2xl bg-black/50 border border-white/10 divide-y divide-white/5 max-h-40 overflow-y-auto no-scrollbar">
+                {isSearching ? (
+                  <div className="p-3 text-xs text-muted-foreground flex items-center gap-2">
+                    <Loader2 size={14} className="animate-spin text-primary" />
+                    Searching places...
+                  </div>
+                ) : (
+                  searchResults.map((item, idx) => (
+                    <button
+                      key={`${item.lat}-${item.lng}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedLocation(item);
+                        setGeoError(null);
+                        setSearchQuery("");
+                        setSearchResults([]);
+                      }}
+                      className="w-full text-left px-3 py-2.5 hover:bg-white/5 transition-colors flex items-start gap-2.5 cursor-pointer"
+                    >
+                      <MapPin size={14} className="text-primary shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{item.label}</p>
+                        <p className="text-[10px] text-muted-foreground line-clamp-1">
+                          {item.address}
+                        </p>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* Map Preview / Loading / Error */}
+            {isLocating && !selectedLocation ? (
+              <div className="h-44 rounded-2xl bg-white/5 border border-white/10 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+                <Loader2 size={22} className="animate-spin text-primary" />
+                <span>Detecting your GPS location...</span>
+              </div>
+            ) : selectedLocation ? (
+              <div className="space-y-2.5">
+                <div className="relative h-44 w-full rounded-2xl overflow-hidden border border-white/10 bg-zinc-900">
+                  <iframe
+                    title="Location preview"
+                    src={getOsmEmbedUrl(selectedLocation.lat, selectedLocation.lng)}
+                    className="w-full h-full border-0"
+                  />
+                </div>
+                <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-white truncate">
+                      📍 {selectedLocation.label || "Selected Location"}
+                    </p>
+                    <span className="text-[10px] font-mono text-primary shrink-0">
+                      {selectedLocation.lat.toFixed(4)}, {selectedLocation.lng.toFixed(4)}
+                    </span>
+                  </div>
+                  {selectedLocation.address && (
+                    <p className="text-[11px] text-muted-foreground line-clamp-2 mt-1 leading-snug">
+                      {selectedLocation.address}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="h-36 rounded-2xl bg-white/5 border border-white/10 p-4 flex flex-col items-center justify-center text-center gap-2">
+                <MapPin size={22} className="text-muted-foreground" />
+                <p className="text-xs text-muted-foreground">
+                  {geoError || "Search for a spot or tap the GPS button above."}
+                </p>
+              </div>
+            )}
+
+            {geoError && selectedLocation && (
+              <p className="text-[11px] text-amber-400/90 px-1">{geoError}</p>
+            )}
+
+            {/* Optional Meetup Note */}
+            <div>
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={200}
+                placeholder="Add meetup note (optional, e.g. Gate 2 tea stall)"
+                className="bg-white/5 border-white/10 rounded-xl h-10 text-xs"
+              />
+            </div>
+
+            {/* Footer Actions */}
+            <div className="flex gap-2.5 justify-end pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-white hover:bg-white/10 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!selectedLocation || isLocating}
+                onClick={handleConfirmSend}
+                className="px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-xs font-black text-black flex items-center gap-1.5 cursor-pointer disabled:opacity-40 shadow-lg shadow-primary/20"
+              >
+                <Send size={13} />
+                Send Location
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}
+
 function QuotedMessageCard({
   replyTo,
   isMe,
@@ -1338,6 +1816,8 @@ function QuotedMessageCard({
       (replyTo.content.includes("chat_images") ||
         replyTo.content.match(/\.(jpeg|jpg|gif|png|webp)/i)));
 
+  const isLocation = replyTo.messageType === "location";
+
   return (
     <div
       onClick={(e) => {
@@ -1355,7 +1835,9 @@ function QuotedMessageCard({
           {replyTo.senderName || "Rider"}
         </div>
         <div className={`truncate mt-0.5 ${isMe ? "text-black/80 font-normal" : "text-white/70"}`}>
-          {isImage ? "📷 Photo" : replyTo.content}
+          {isImage || isLocation
+            ? formatChatMessagePreview(replyTo.content, replyTo.messageType)
+            : replyTo.content}
         </div>
       </div>
       {isImage && (
@@ -1692,6 +2174,7 @@ function ChatView({
   const [messageToDelete, setMessageToDelete] = useState<{ id: number } | null>(null);
   const [isDeletingMessage, setIsDeletingMessage] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [showLocationModal, setShowLocationModal] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
@@ -1887,6 +2370,28 @@ function ChatView({
     }
   };
 
+  const handleSendLocation = (payload: LocationMessagePayload) => {
+    const serialized = JSON.stringify(payload);
+    const replyId = replyTarget?.id ?? null;
+    const sentViaWs = sendMessage(conversationId, serialized, "location", replyId);
+    if (!sentViaWs) {
+      sendMutation.mutate(
+        {
+          conversationId,
+          data: { content: serialized, messageType: "location", replyToId: replyId } as any,
+        },
+        {
+          onSuccess: (data: any) => {
+            if (data) {
+              setMessagesList((prev) => [...prev, data]);
+            }
+          },
+        },
+      );
+    }
+    setReplyTarget(null);
+  };
+
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2051,13 +2556,18 @@ function ChatView({
             );
           }
 
-          // Determine if message is an image
+          // Determine if message is an image or location
           const isImageMsg =
             msg.messageType === "image" ||
             (typeof msg.content === "string" &&
               msg.content.startsWith("http") &&
               (msg.content.includes("chat_images") ||
                 msg.content.match(/\.(jpeg|jpg|gif|png|webp)/i)));
+          const locationPayload =
+            msg.messageType === "location"
+              ? parseLocationPayload(msg.content)
+              : null;
+          const isLocationMsg = !!locationPayload;
 
           // Determine if sender is current logged in user
           const isMe = msg.senderId !== conversation?.participant?.id;
@@ -2082,27 +2592,38 @@ function ChatView({
                 !isImageMsg && typeof msg.content === "string"
                   ? () => {
                       if (navigator.clipboard) {
-                        navigator.clipboard.writeText(msg.content);
-                        toast({ title: "Copied to clipboard" });
+                        const textToCopy = locationPayload
+                          ? `${locationPayload.label ? `${locationPayload.label} - ` : ""}${getGoogleMapsUrl(locationPayload.lat, locationPayload.lng)}`
+                          : msg.content;
+                        navigator.clipboard.writeText(textToCopy);
+                        toast({
+                          title: locationPayload
+                            ? "Maps link copied"
+                            : "Copied to clipboard",
+                        });
                       }
                     }
                   : undefined
               }
-              onEdit={isMe && !isImageMsg ? () => handleStartEdit(msg) : undefined}
+              onEdit={
+                isMe && !isImageMsg && !isLocationMsg
+                  ? () => handleStartEdit(msg)
+                  : undefined
+              }
               onDelete={isMe ? () => setMessageToDelete({ id: msg.id }) : undefined}
             >
               <div
                 id={`msg-${msg.id}`}
                 className={`w-fit max-w-full rounded-2xl ${
-                  isImageMsg
+                  isImageMsg || isLocationMsg
                     ? "p-0 bg-transparent"
                     : "px-4 py-2.5 text-sm leading-relaxed"
                 } ${
                   isMe
-                    ? isImageMsg
+                    ? isImageMsg || isLocationMsg
                       ? "rounded-tr-sm"
                       : "bg-primary text-black rounded-tr-sm font-medium shadow-[0_0_12px_rgba(214,255,47,0.15)]"
-                    : isImageMsg
+                    : isImageMsg || isLocationMsg
                       ? "rounded-tl-sm"
                       : "bg-[#18181b]/90 text-white rounded-tl-sm border border-white/10 backdrop-blur-sm shadow-md"
                 }`}
@@ -2116,7 +2637,13 @@ function ChatView({
                   }
                 />
 
-                {isImageMsg ? (
+                {locationPayload ? (
+                  <LocationMessageCard
+                    payload={locationPayload}
+                    isMe={isMe}
+                    createdAt={msg.createdAt}
+                  />
+                ) : isImageMsg ? (
                   <div className="relative group overflow-hidden rounded-2xl border border-white/10 shadow-lg">
                     <img
                       src={msg.content}
@@ -2178,14 +2705,14 @@ function ChatView({
           className="hidden"
           onChange={handleImageSelect}
         />
-        <form onSubmit={handleSend} className="flex items-center gap-2">
+        <form onSubmit={handleSend} className="flex items-center gap-1.5 sm:gap-2">
           <Button
             type="button"
             variant="outline"
             size="icon"
             disabled={isUploadingImage || !!editTarget}
             onClick={() => fileInputRef.current?.click()}
-            className="h-12 w-12 rounded-full shrink-0 border-white/10 bg-white/5 hover:bg-white/10 text-white disabled:opacity-40"
+            className="h-11 w-11 md:h-12 md:w-12 rounded-full shrink-0 border-white/10 bg-white/5 hover:bg-white/10 text-white disabled:opacity-40 cursor-pointer"
             title="Send Image (Max 3MB)"
           >
             {isUploadingImage ? (
@@ -2193,6 +2720,18 @@ function ChatView({
             ) : (
               <ImageIcon size={18} />
             )}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            disabled={isUploadingImage || !!editTarget}
+            onClick={() => setShowLocationModal(true)}
+            className="h-11 w-11 md:h-12 md:w-12 rounded-full shrink-0 border-white/10 bg-white/5 hover:bg-white/10 hover:text-primary text-white disabled:opacity-40 cursor-pointer"
+            title="Share Location"
+          >
+            <MapPin size={18} />
           </Button>
 
           <Input
@@ -2246,6 +2785,13 @@ function ChatView({
         imageUrl={lightboxImageUrl}
         onClose={() => setLightboxImageUrl(null)}
       />
+
+      {/* Share Location Modal */}
+      <ShareLocationModal
+        isOpen={showLocationModal}
+        onClose={() => setShowLocationModal(false)}
+        onSendLocation={handleSendLocation}
+      />
     </>
   );
 }
@@ -2270,6 +2816,7 @@ function GroupChatView({
   const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null);
   const [isLoadingMessages, setIsLoadingMessages] = useState(true);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [showLocationModal, setShowLocationModal] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [showMembersDrawer, setShowMembersDrawer] = useState(false);
   const [showAddMemberModal, setShowAddMemberModal] = useState(false);
@@ -2604,6 +3151,33 @@ function GroupChatView({
     }
   };
 
+  const handleSendLocation = (payload: LocationMessagePayload) => {
+    const serialized = JSON.stringify(payload);
+    const replyId = replyTarget?.id ?? null;
+    const sentViaWs = sendGroupMessage(groupId, serialized, "location", replyId);
+    if (!sentViaWs) {
+      fetch(`${API_BASE}/groups/${groupId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        credentials: "include",
+        body: JSON.stringify({
+          content: serialized,
+          messageType: "location",
+          replyToId: replyId,
+        }),
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data && data.id) {
+            setMessagesList((prev) => [...prev, data]);
+            queryClient.invalidateQueries({ queryKey: ["myGroupChats"] });
+          }
+        })
+        .catch(() => {});
+    }
+    setReplyTarget(null);
+  };
+
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2824,10 +3398,15 @@ function GroupChatView({
               msg.content.startsWith("http") &&
               (msg.content.includes("chat_images") ||
                 msg.content.match(/\.(jpeg|jpg|gif|png|webp)/i)));
+          const locationPayload =
+            msg.messageType === "location"
+              ? parseLocationPayload(msg.content)
+              : null;
+          const isLocationMsg = !!locationPayload;
 
           const isMe = msg.senderId === user?.id;
           const isGroupOwner = groupDetails?.createdById === user?.id;
-          const canEdit = isMe && !isImageMsg;
+          const canEdit = isMe && !isImageMsg && !isLocationMsg;
           const canDelete = isMe || isGroupOwner;
 
           return (
@@ -2850,8 +3429,15 @@ function GroupChatView({
                 !isImageMsg && typeof msg.content === "string"
                   ? () => {
                       if (navigator.clipboard) {
-                        navigator.clipboard.writeText(msg.content);
-                        toast({ title: "Copied to clipboard" });
+                        const textToCopy = locationPayload
+                          ? `${locationPayload.label ? `${locationPayload.label} - ` : ""}${getGoogleMapsUrl(locationPayload.lat, locationPayload.lng)}`
+                          : msg.content;
+                        navigator.clipboard.writeText(textToCopy);
+                        toast({
+                          title: locationPayload
+                            ? "Maps link copied"
+                            : "Copied to clipboard",
+                        });
                       }
                     }
                   : undefined
@@ -2886,15 +3472,15 @@ function GroupChatView({
                 <div
                   id={`msg-${msg.id}`}
                   className={`w-fit max-w-full rounded-2xl ${
-                    isImageMsg
+                    isImageMsg || isLocationMsg
                       ? "p-0 bg-transparent"
                       : "px-4 py-2.5 text-sm leading-relaxed"
                   } ${
                     isMe
-                      ? isImageMsg
+                      ? isImageMsg || isLocationMsg
                         ? "rounded-tr-sm"
                         : "bg-primary text-black rounded-tr-sm font-medium shadow-[0_0_12px_rgba(214,255,47,0.15)]"
-                      : isImageMsg
+                      : isImageMsg || isLocationMsg
                         ? "rounded-tl-sm"
                         : "bg-[#18181b]/90 text-white rounded-tl-sm border border-white/10 backdrop-blur-sm shadow-md"
                   }`}
@@ -2908,7 +3494,13 @@ function GroupChatView({
                     }
                   />
 
-                  {isImageMsg ? (
+                  {locationPayload ? (
+                    <LocationMessageCard
+                      payload={locationPayload}
+                      isMe={isMe}
+                      createdAt={msg.createdAt}
+                    />
+                  ) : isImageMsg ? (
                     <div className="relative group overflow-hidden rounded-2xl border border-white/10 shadow-lg">
                       <img
                         src={msg.content}
@@ -2977,14 +3569,14 @@ function GroupChatView({
           className="hidden"
           onChange={handleImageSelect}
         />
-        <form onSubmit={handleSend} className="flex items-center gap-2">
+        <form onSubmit={handleSend} className="flex items-center gap-1.5 sm:gap-2">
           <Button
             type="button"
             variant="outline"
             size="icon"
             disabled={isUploadingImage || !!editTarget}
             onClick={() => fileInputRef.current?.click()}
-            className="h-12 w-12 rounded-full shrink-0 border-white/10 bg-white/5 hover:bg-white/10 text-white disabled:opacity-40"
+            className="h-11 w-11 md:h-12 md:w-12 rounded-full shrink-0 border-white/10 bg-white/5 hover:bg-white/10 text-white disabled:opacity-40 cursor-pointer"
             title="Share Ride Image (Max 3MB)"
           >
             {isUploadingImage ? (
@@ -2992,6 +3584,18 @@ function GroupChatView({
             ) : (
               <ImageIcon size={18} />
             )}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            disabled={isUploadingImage || !!editTarget}
+            onClick={() => setShowLocationModal(true)}
+            className="h-11 w-11 md:h-12 md:w-12 rounded-full shrink-0 border-white/10 bg-white/5 hover:bg-white/10 hover:text-primary text-white disabled:opacity-40 cursor-pointer"
+            title="Share Location"
+          >
+            <MapPin size={18} />
           </Button>
 
           <Input
@@ -3338,6 +3942,13 @@ function GroupChatView({
         onClose={() => setMessageToDelete(null)}
         onConfirm={handleConfirmDelete}
         isGroup={true}
+      />
+
+      {/* Share Location Modal */}
+      <ShareLocationModal
+        isOpen={showLocationModal}
+        onClose={() => setShowLocationModal(false)}
+        onSendLocation={handleSendLocation}
       />
     </>
   );
