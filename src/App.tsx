@@ -33,6 +33,7 @@ import Insurance from '@/pages/Insurance';
 import Messages from '@/pages/Messages';
 import Profile from '@/pages/Profile';
 import CartPage from '@/pages/Cart';
+import InsuranceOptionsAdmin from '@/pages/admin/InsuranceOptions';
 
 import Terms from '@/pages/Terms';
 import PrivacyPolicy from '@/pages/PrivacyPolicy';
@@ -102,6 +103,10 @@ function Router() {
         <Route path="/search" component={Discover} />
         <Route path="/cart" component={CartPage} />
         <Route path="/profile" component={Profile} />
+
+        {/* Admin (the page itself checks the role; the API enforces it) */}
+        <Route path="/admin/insurance" component={InsuranceOptionsAdmin} />
+        <Route path="/admin">{() => <Redirect to="/admin/insurance" />}</Route>
 
         <Route component={NotFound} />
       </Switch>

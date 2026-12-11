@@ -13,6 +13,7 @@ import {
   User,
   Bell,
   Sparkles,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
@@ -163,6 +164,7 @@ const VALID_SIDEBAR_ROUTES = [
   "/plans",
   "/pricing",
   "/payment-status",
+  "/admin",
 ];
 
 const isValidAppRoute = (pathname: string) => {
@@ -175,6 +177,8 @@ const isValidAppRoute = (pathname: string) => {
 // ─── Shell ────────────────────────────────────────────────────────────────────
 export function Shell({ children }: { children: React.ReactNode }) {
   const { isLoggedIn, user, isLoading } = useAuth();
+  // Only shows the link; the admin page and API do the real access check
+  const isAdmin = (user as any)?.role === "admin";
   const [location, navigate] = useLocation();
   const { unreadCount } = useUnreadCount();
   const { data: cart } = useGetCart({
@@ -423,6 +427,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
               )}
             </span>
           </Link>
+          {isAdmin && (
+            <Link href="/admin/insurance">
+              <span
+                className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all cursor-pointer ${
+                  location.startsWith("/admin")
+                    ? "bg-primary/12 text-primary"
+                    : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+                }`}
+              >
+                <SlidersHorizontal size={20} strokeWidth={1.8} />
+                <span className="font-medium text-sm">Admin</span>
+                {location.startsWith("/admin") && (
+                  <motion.div
+                    layoutId="sidebar-pill"
+                    className="absolute inset-0 bg-primary/10 rounded-xl -z-10"
+                    transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                  />
+                )}
+              </span>
+            </Link>
+          )}
           <a
             href="https://www.instagram.com/motohippi?utm_source=qr"
             target="_blank"
@@ -553,6 +578,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <User size={20} strokeWidth={1.8} />
             </span>
           </Link>
+          {isAdmin && (
+            <Link href="/admin/insurance" title="Admin">
+              <span
+                className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all cursor-pointer ${
+                  location.startsWith("/admin")
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:text-foreground hover:bg-white/8"
+                }`}
+              >
+                <SlidersHorizontal size={20} strokeWidth={1.8} />
+              </span>
+            </Link>
+          )}
           <a
             href="https://www.instagram.com/motohippi?utm_source=qr"
             target="_blank"

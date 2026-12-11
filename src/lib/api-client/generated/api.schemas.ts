@@ -65,6 +65,8 @@ export interface User {
   followingCount?: number;
   tripsCount?: number;
   isVerified?: boolean;
+  /** "user" | "admin" */
+  role?: string;
   createdAt?: string;
 }
 
